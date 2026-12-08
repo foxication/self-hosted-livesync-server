@@ -106,9 +106,8 @@ services:
     depends_on:
       couchdb:
         condition: service_healthy
-    environment:
-      COUCHDB_DOMAIN: ${COUCHDB_DOMAIN:?Set COUCHDB_DOMAIN in .env for caddy profile}
-      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env for caddy profile}
+    env_file:
+      - ./profiles/caddy.env
     ports:
       - "80:80"
       - "443:443"
@@ -131,8 +130,9 @@ services:
     profiles: [tailscale]
     restart: unless-stopped
     hostname: ${TS_HOSTNAME:-livesync}
+    env_file:
+      - ./profiles/tailscale.env
     environment:
-      TS_AUTHKEY: ${TS_AUTHKEY:?Set TS_AUTHKEY in .env for tailscale profile}
       TS_STATE_DIR: /var/lib/tailscale
       TS_SERVE_CONFIG: /config/serve.json
       TS_USERSPACE: "false"
@@ -163,8 +163,8 @@ services:
     profiles: [cloudflare]
     restart: unless-stopped
     command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${CF_TUNNEL_TOKEN:?Set CF_TUNNEL_TOKEN in .env for cloudflare profile}
+    env_file:
+      - ./profiles/cloudflare.env
     volumes:
       - ./config/cloudflared.yml:/etc/cloudflared/config.yml:ro
     depends_on:
@@ -189,11 +189,8 @@ services:
     restart: unless-stopped
     # The agent reads the resource list from HTTP/... env vars and runs them.
     command: run
-    environment:
-      TOKEN: ${CLOUDPUB_TOKEN:?Set CLOUDPUB_TOKEN in .env for cloudpub profile}
-      # Publish CouchDB through the Compose network (not localhost, which would
-      # address this container itself).
-      HTTP: ${CLOUDPUB_TARGET:-couchdb:5984}
+    env_file:
+      - ./profiles/cloudpub.env
     volumes:
       - cloudpub-config:/home/cloudpub
     depends_on:

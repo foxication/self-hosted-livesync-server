@@ -1,0 +1,13 @@
+# Secrets — never commit real credentials
+# .env holds COUCHDB_PASSWORD and the profile tokens; keep it local.
+.env
+*.env
+!.env.example
+
+# Profile mapping files are safe to commit: they contain only ${...}
+# references, never literal values. Re-include them explicitly.
+!profiles/*.env
+
+# Caddy / Cloudflare local state, if ever mounted into the working tree
+data/
+*.log

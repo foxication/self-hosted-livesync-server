@@ -41,6 +41,32 @@ cp .env.example .env
 # Edit .env — at minimum set COUCHDB_USER and a strong COUCHDB_PASSWORD
 ```
 
+`.env.example` contains only the always-required CouchDB settings. Profile
+variables are not listed there; add the ones you need to `.env` yourself, using
+the profile files as the reference for names and requirements.
+
+Compose interpolates the whole `docker-compose.yml`, and a `${VAR:?...}`
+reference fails even for a service whose profile is not active. That is why the
+`${VAR:?...}` checks live in [`profiles/`](profiles/) rather than in the Compose
+file: Compose reads those files only while the matching profile is active, so a
+profile you are not using never blocks `docker compose up`.
+
+Enabling a profile without its value fails before anything is created, with an
+error naming the missing variable. Put values in `.env`, not in
+`profiles/*.env` — the latter only maps your `.env` variable onto the name the
+container expects. Each profile file documents what that profile does and what
+it needs:
+
+| Profile | Values go in `.env`, mapped by |
+|---|---|
+| `--profile caddy` | [`profiles/caddy.env`](profiles/caddy.env) |
+| `--profile tailscale` | [`profiles/tailscale.env`](profiles/tailscale.env) |
+| `--profile cloudflare` | [`profiles/cloudflare.env`](profiles/cloudflare.env) |
+| `--profile cloudpub` | [`profiles/cloudpub.env`](profiles/cloudpub.env) |
+
+`.env` is git-ignored; see [`.gitignore`](.gitignore). Never commit real
+credentials.
+
 ### 3. Launch
 
 ```bash
@@ -102,7 +128,7 @@ Desktop Obsidian can use HTTP. Use HTTPS for mobile clients and connections outs
 - A domain with an A record pointing to this server's public IP
 - Ports 80 and 443 open in your firewall/router
 
-**Set in `.env`**:
+**Set in `.env`** (mapped by [`profiles/caddy.env`](profiles/caddy.env)):
 ```
 COUCHDB_DOMAIN=couchdb.yourdomain.com
 ACME_EMAIL=you@example.com
@@ -119,11 +145,14 @@ Caddy automatically issues a Let's Encrypt certificate. No manual cert managemen
 - The Tailscale app on devices using private tailnet access.
 - An authentication key for `TS_AUTHKEY`. Follow the [Docker authentication parameters](https://tailscale.com/docs/features/containers/docker/docker-params#ts_authkey) if using an OAuth client instead.
 
-**Set in `.env`**:
+**Set in `.env`** (mapped by [`profiles/tailscale.env`](profiles/tailscale.env)):
 ```
 TS_AUTHKEY=tskey-auth-...
 TS_HOSTNAME=livesync
 ```
+
+`TS_AUTHKEY` is required and comes from `profiles/tailscale.env`; `TS_HOSTNAME`
+is optional and defaults to `livesync`.
 
 **Two sub-modes**:
 
@@ -152,7 +181,7 @@ For an existing tunnel, select it and use **Add a replica** to display the insta
 
 #### Step 2: Configure Environment
 
-Edit `docker/.env`:
+Edit `docker/.env` (mapped by [`profiles/cloudflare.env`](profiles/cloudflare.env)):
 ```env
 CF_TUNNEL_TOKEN=eyJhIjoiZX...   # Paste the full token from Step 1
 COUCHDB_DOMAIN=sync.yourdomain.com   # Must be a domain managed by Cloudflare
@@ -271,12 +300,16 @@ A `524` can indicate that the origin did not respond or accept request data with
 
 The agent connects outbound to `cloudpub.ru`, so no public IP, port forwarding, or open inbound ports are needed. CouchDB is published over HTTPS on an assigned `*.cloudpub.ru` hostname.
 
-**Set in `.env`**:
+**Set in `.env`** (mapped by [`profiles/cloudpub.env`](profiles/cloudpub.env)):
 ```
 CLOUDPUB_TOKEN=your_cloudpub_token
 # Optional: what to publish. Default is CouchDB over the Compose network.
 # CLOUDPUB_TARGET=couchdb:5984
 ```
+
+`profiles/cloudpub.env` maps `CLOUDPUB_TOKEN` onto the `TOKEN` variable the agent
+reads, and is read only while this profile is active — so a missing token fails
+`--profile cloudpub` and does not affect the other profiles.
 
 **Start**:
 ```bash
@@ -398,6 +431,7 @@ See [Backing up CouchDB](https://docs.couchdb.org/en/stable/maintenance/backups.
 ## Security Notes
 
 - The init service enables authenticated CouchDB access through the REST API. Verify that protected database endpoints reject unauthenticated requests before exposing the service.
+- `.env` holds the CouchDB admin password and the profile tokens. It is git-ignored; before `git add .`, confirm with `git status` that it is not staged. The same applies to any real value you might be tempted to paste into `profiles/*.env`, which are committed on purpose and must keep only `${...}` references.
 - Enable **End-to-End Encryption** passphrase in the Obsidian plugin — vault data is  
   encrypted before it ever leaves your device
 - The init container exits after setup and can run again on subsequent `docker compose up` commands.
