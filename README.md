@@ -85,6 +85,3 @@ In the Obsidian plugin settings (**Self-hosted LiveSync**):
 | `tailscale` | Tailscale sidecar — `.ts.net` HTTPS, no domain needed |
 | `cloudflare` | cloudflared tunnel — free public HTTPS via Cloudflare |
 | `cloudpub` | CloudPub agent — public HTTPS without a public IP |
-
-The `docker-compose.yml` header documents each profile's requirements. Required
-values for a profile live in [`profiles/`](profiles/); set them in `.env`.
