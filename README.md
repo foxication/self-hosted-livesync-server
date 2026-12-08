@@ -55,6 +55,9 @@ docker compose --profile tailscale up -d
 
 # With Cloudflare Tunnel (Cloudflare account required)
 docker compose --profile cloudflare up -d
+
+# With CloudPub (CloudPub account required)
+docker compose --profile cloudpub up -d
 ```
 
 ### 4. Verify
@@ -257,6 +260,50 @@ docker logs livesync-couchdb --tail 50
 A `524` can indicate that the origin did not respond or accept request data within Cloudflare's proxy timeout. Inspect the failing request, CouchDB response times, and connector logs before selecting a remedy. See [Cloudflare's current 524 guidance](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-524/) for the applicable limits and diagnostic steps.
 
 **Use Request API** changes the HTTP adapter; it does not turn LiveSync mode into short polling or guarantee that a request completes within a proxy timeout. Review the actual synchronisation mode and [heartbeat/timeout setting](../docs/settings.md#use-timeouts-instead-of-heartbeats), then verify transfers on the intended devices. If the required traffic does not fit the proxy limits, consider an appropriately secured direct HTTPS route through Caddy or private Tailscale access.
+
+---
+
+### `--profile cloudpub` — CloudPub tunnel (no public IP required)
+
+**Requires**:
+- A [CloudPub](https://cloudpub.ru/) account.
+- An API token from the personal cabinet.
+
+The agent connects outbound to `cloudpub.ru`, so no public IP, port forwarding, or open inbound ports are needed. CouchDB is published over HTTPS on an assigned `*.cloudpub.ru` hostname.
+
+**Set in `.env`**:
+```
+CLOUDPUB_TOKEN=your_cloudpub_token
+# Optional: what to publish. Default is CouchDB over the Compose network.
+# CLOUDPUB_TARGET=couchdb:5984
+```
+
+**Start**:
+```bash
+docker compose --profile cloudpub up -d
+docker compose logs livesync-cloudpub | grep -i "cloudpub.ru"
+```
+
+The log line `http://couchdb:5984 -> https://<name>.cloudpub.ru` contains the public URL. Paste it into the plugin as the URI.
+
+The assigned hostname is stored in the `cloudpub-config` volume. Keep that volume: without it, every container start registers a new agent and a different URL.
+
+If you publish something other than CouchDB, point `CLOUDPUB_TARGET` at another `host:port` on the Compose network. Multiple resources are supported by the agent, but this profile publishes exactly one, because `CLOUDPUB_TARGET` holds a single value.
+
+**Troubleshooting**:
+
+```bash
+# Agent logs — the public URL appears here on first start
+docker logs livesync-cloudpub --tail 30
+
+# Confirm CouchDB is healthy and on the same network
+docker inspect livesync-couchdb -f '{{.NetworkSettings.Networks}}'
+docker inspect livesync-cloudpub -f '{{.NetworkSettings.Networks}}'
+```
+
+- **No URL in the logs** — the token is missing or rejected. Check `CLOUDPUB_TOKEN`.
+- **502 / connection refused from the public URL** — `CLOUDPUB_TARGET` is wrong, or it points at `localhost`, which inside this container means the agent itself. Use `couchdb:5984`.
+- **URL changed after a restart** — the `cloudpub-config` volume was removed or not mounted, so a new agent was registered.
 
 ---
 

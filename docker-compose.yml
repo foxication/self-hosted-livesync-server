@@ -16,6 +16,10 @@
 #                         Free public HTTPS via Cloudflare. Needs a CF account + tunnel token.
 #                         Review proxy timeouts separately from the Obsidian HTTP adapter setting.
 #
+#  --profile cloudpub     CouchDB + CloudPub agent (cloudpub.ru)
+#                         Public HTTPS via CloudPub. Needs a CloudPub token from the dashboard.
+#                         Russian service, works without a public IP or port forwarding.
+#
 #  QUICK START (local test):
 #    cp .env.example .env && edit .env
 #    docker compose up -d
@@ -169,6 +173,35 @@ services:
     networks:
       - livesync-net
 
+  # ---------------------------------------------------------------------------
+  # PROFILE: cloudpub — CloudPub tunnel agent (https://cloudpub.ru)
+  # Requirements: CloudPub account + access token (personal cabinet → API)
+  # Usage: docker compose --profile cloudpub up -d
+  # The agent dials out to cloudpub.ru, so no inbound ports or public IP needed.
+  # Publishes CouchDB over HTTPS on an assigned *.cloudpub.ru hostname.
+  # NOTE: the config volume is required to keep the same agent/hostname across
+  #       restarts; without it every start creates a new URL.
+  # ---------------------------------------------------------------------------
+  cloudpub:
+    image: cloudpub/cloudpub:latest
+    container_name: livesync-cloudpub
+    profiles: [cloudpub]
+    restart: unless-stopped
+    # The agent reads the resource list from HTTP/... env vars and runs them.
+    command: run
+    environment:
+      TOKEN: ${CLOUDPUB_TOKEN:?Set CLOUDPUB_TOKEN in .env for cloudpub profile}
+      # Publish CouchDB through the Compose network (not localhost, which would
+      # address this container itself).
+      HTTP: ${CLOUDPUB_TARGET:-couchdb:5984}
+    volumes:
+      - cloudpub-config:/home/cloudpub
+    depends_on:
+      couchdb:
+        condition: service_healthy
+    networks:
+      - livesync-net
+
 # =============================================================================
 # Volumes
 # =============================================================================
@@ -182,6 +215,8 @@ volumes:
   caddy-config:
     driver: local
   tailscale-state:
+    driver: local
+  cloudpub-config:
     driver: local
 
 # =============================================================================
