@@ -1,5 +1,10 @@
-# Caddy config for Self-hosted LiveSync CouchDB
+# Caddy config for Self-hosted LiveSync
 # =============================================================================
+# Caddy terminates TLS for the public domain and forwards to the gateway.
+# The gateway (nginx) strips LIVESYNC_PATH_PREFIX and proxies to CouchDB.
+#
+# Client URL: https://<COUCHDB_DOMAIN>/<LIVESYNC_PATH_PREFIX>
+#
 # IMPORTANT: CouchDB handles CORS itself.
 # Do NOT add CORS headers here — they will conflict with CouchDB's own headers.
 # Do NOT intercept OPTIONS requests.
@@ -11,8 +16,8 @@
 }
 
 {$COUCHDB_DOMAIN} {
-    # Forward all traffic to CouchDB, preserving Host and forwarded-for headers
-    reverse_proxy couchdb:5984 {
+    # Forward all traffic to the gateway, preserving Host and forwarded-for headers
+    reverse_proxy gateway:8080 {
         header_up Host {host}
         header_up X-Forwarded-For {remote_host}
         header_up X-Forwarded-Proto {scheme}

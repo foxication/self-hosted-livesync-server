@@ -2,28 +2,40 @@
 # =============================================================================
 #  PROFILES
 #  --------
-#  (default)              CouchDB only — host HTTP port, no TLS
+#  (default)              CouchDB + gateway — host HTTP ports 5984 and 8080, no TLS
 #                         Suitable for desktop-only use or testing.
 #
-#  --profile caddy        CouchDB + Caddy reverse proxy
+#  --profile caddy        + Caddy reverse proxy
 #                         Auto TLS via Let's Encrypt. Needs public domain + ports 80/443.
 #
-#  --profile tailscale    CouchDB + Tailscale sidecar
+#  --profile tailscale    + Tailscale sidecar
 #                         No domain required. HTTPS via *.ts.net PKI.
 #                         Needs a Tailscale account (free tier works).
 #
-#  --profile cloudflare   CouchDB + cloudflared tunnel daemon
+#  --profile cloudflare   + cloudflared tunnel daemon
 #                         Free public HTTPS via Cloudflare. Needs a CF account + tunnel token.
 #                         Review proxy timeouts separately from the Obsidian HTTP adapter setting.
 #
-#  --profile cloudpub     CouchDB + CloudPub agent (cloudpub.ru)
+#  --profile cloudpub     + CloudPub agent (cloudpub.ru)
 #                         Public HTTPS via CloudPub. Needs a CloudPub token from the dashboard.
 #                         Russian service, works without a public IP or port forwarding.
+#
+#  GATEWAY (always on)
+#  -------------------
+#  Every tunnel profile points at the `gateway` service, never straight at
+#  CouchDB. The gateway is nginx: it accepts requests only under the secret
+#  path prefix from LIVESYNC_PATH_PREFIX, strips that prefix, and proxies to
+#  CouchDB. Anything else gets a 404 from nginx and never reaches CouchDB.
+#
+#  The prefix lives in the URL, so clients send no custom headers. That keeps
+#  every request a plain CORS request — a custom header would force a
+#  preflight that CouchDB rejects unless it is whitelisted in [cors] headers.
 #
 #  QUICK START (local test):
 #    cp .env.example .env && edit .env
 #    docker compose up -d
 #    curl -u admin:yourpassword http://localhost:5984/_up
+#    curl http://localhost:8080/<LIVESYNC_PATH_PREFIX>/_up
 # =============================================================================
 
 name: obsidian-livesync
@@ -94,6 +106,46 @@ services:
       - livesync-net
 
   # ---------------------------------------------------------------------------
+  # Gateway — nginx in front of CouchDB, always on.
+  # Accepts requests only under LIVESYNC_PATH_PREFIX and strips that prefix.
+  # Every tunnel profile proxies to this service instead of CouchDB directly,
+  # so the secret path is enforced for all of them in one place.
+  # Only the CouchDB host port bypasses it (localhost/LAN access).
+  # ---------------------------------------------------------------------------
+  gateway:
+    image: nginx:stable-alpine
+    container_name: livesync-gateway
+    restart: unless-stopped
+    depends_on:
+      couchdb:
+        condition: service_healthy
+    environment:
+      LIVESYNC_PATH_PREFIX: ${LIVESYNC_PATH_PREFIX:?Set LIVESYNC_PATH_PREFIX in .env}
+    volumes:
+      # Rendered by the image entrypoint: envsubst substitutes
+      # ${LIVESYNC_PATH_PREFIX} and writes /etc/nginx/conf.d/default.conf.
+      - ./config/nginx-livesync.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./config/livesync-proxy.conf:/etc/nginx/livesync-proxy.conf:ro
+    ports:
+      # Published for verification and for a LAN-only shortcut.
+      # Bind to 127.0.0.1:8080 to keep it off the LAN while using a tunnel.
+      - "${GATEWAY_PORT:-8080}:8080"
+    healthcheck:
+      # Probes through the prefix, so the check exercises the same route as a
+      # real client. $$ escapes Compose interpolation; the shell expands it.
+      test:
+        - "CMD-SHELL"
+        - >-
+          wget -q -O /dev/null "http://127.0.0.1:8080/$${LIVESYNC_PATH_PREFIX}/__health"
+          || exit 1
+      interval: 10s
+      timeout: 4s
+      retries: 6
+      start_period: 10s
+    networks:
+      - livesync-net
+
+  # ---------------------------------------------------------------------------
   # PROFILE: caddy — Caddy reverse proxy with automatic Let's Encrypt TLS
   # Requirements: public domain, ports 80 + 443 open to internet
   # Usage: docker compose --profile caddy up -d
@@ -104,7 +156,7 @@ services:
     profiles: [caddy]
     restart: unless-stopped
     depends_on:
-      couchdb:
+      gateway:
         condition: service_healthy
     env_file:
       - ./profiles/caddy.env
@@ -145,10 +197,12 @@ services:
     cap_add:
       - NET_ADMIN
       - SYS_MODULE
-    # Share CouchDB's network namespace so Tailscale can reach it on localhost
+    # Share CouchDB's network namespace so Tailscale can reach it on localhost.
+    # The gateway is reachable from that namespace as gateway:8080.
     network_mode: service:couchdb
     depends_on:
       - couchdb
+      - gateway
 
   # ---------------------------------------------------------------------------
   # PROFILE: cloudflare — cloudflared tunnel daemon
@@ -168,7 +222,7 @@ services:
     volumes:
       - ./config/cloudflared.yml:/etc/cloudflared/config.yml:ro
     depends_on:
-      couchdb:
+      gateway:
         condition: service_healthy
     networks:
       - livesync-net
@@ -178,7 +232,9 @@ services:
   # Requirements: CloudPub account + access token (personal cabinet → API)
   # Usage: docker compose --profile cloudpub up -d
   # The agent dials out to cloudpub.ru, so no inbound ports or public IP needed.
-  # Publishes CouchDB over HTTPS on an assigned *.cloudpub.ru hostname.
+  # Publishes the gateway (not CouchDB) over HTTPS on an assigned *.cloudpub.ru
+  # hostname. CLOUDPUB_TARGET must be gateway:8080 so the secret path prefix is
+  # enforced by nginx.
   # NOTE: the config volume is required to keep the same agent/hostname across
   #       restarts; without it every start creates a new URL.
   # ---------------------------------------------------------------------------
@@ -194,7 +250,7 @@ services:
     volumes:
       - cloudpub-config:/home/cloudpub
     depends_on:
-      couchdb:
+      gateway:
         condition: service_healthy
     networks:
       - livesync-net

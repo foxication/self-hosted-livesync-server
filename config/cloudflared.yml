@@ -6,7 +6,10 @@
 #   2. Copy the tunnel token to CF_TUNNEL_TOKEN in your .env
 #   3. Add a published application route in the dashboard:
 #       Hostname : couchdb.yourdomain.com   (or whatever you set COUCHDB_DOMAIN to)
-#       Service  : http://couchdb:5984
+#       Service  : http://gateway:8080
+#
+# Point the tunnel at the gateway, never at couchdb:5984. The gateway enforces
+# LIVESYNC_PATH_PREFIX and strips it before proxying to CouchDB.
 #
 # The token-managed Compose profile uses dashboard routing. The local ingress
 # example below describes locally managed routing and is not that profile's
@@ -20,7 +23,7 @@ credentials-file: /etc/cloudflared/credentials.json
 
 ingress:
   - hostname: ${COUCHDB_DOMAIN}
-    service: http://couchdb:5984
+    service: http://gateway:8080
     originRequest:
       # Origin connection settings for this locally managed example
       connectTimeout: 30s
